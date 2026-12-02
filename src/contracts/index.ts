@@ -63,6 +63,7 @@ export interface ContentBundle {
   provenance: { file: string; reviewStatus: 'excerpt-checked'; noteFa: string }
 }
 export interface EntryProgress {
+  lessonSixNeedsPractice?: true
   entryId: string
   introducedAt: string
   initialRecallPending: boolean
@@ -92,7 +93,7 @@ export type SessionTask = (
   | { taskId: string; kind: 'write-word'; entryId: string; cycleKind: CycleKind }
   | { taskId: string; kind: 'choose-article'; entryId: string; options: ('der' | 'die' | 'das')[] }
   | { taskId: string; kind: 'match'; entryIds: string[]; leftOrder: string[]; rightOrder: string[]; matchedEntryIds: string[] }
-) & { assisted?: boolean }
+) & { assisted?: boolean; fastCheck?: true; screening?: true }
 export interface Attempt {
   attemptId: string
   sessionId: string
@@ -125,6 +126,7 @@ export interface AssistanceEvent {
   studyDate: string
 }
 export interface Session {
+  mode?: 'lesson-six-fast'
   lessonId: string
   sessionId: string
   contentVersion: string
@@ -160,6 +162,7 @@ export interface ReverseReview {
   studyDate: string
 }
 export interface AppState {
+  lessonSixFastTrack?: boolean
   grammar?: GrammarState
   schemaVersion: 4
   learningPolicyVersion: typeof POLICY_VERSION
@@ -181,6 +184,8 @@ export type LearningCommand =
   | GrammarCommand
   | { type: 'start-session'; sessionId: string; seed: number }
   | { type: 'select-lesson'; lessonId: string }
+  | { type: 'set-lesson-six-fast'; enabled: boolean }
+  | { type: 'classify-familiarity'; taskId: string; familiar: boolean }
   | { type: 'reveal-card'; taskId: string }
   | { type: 'rate-reverse'; taskId: string; reviewId: string; correct: boolean }
   | { type: 'next'; taskId: string }

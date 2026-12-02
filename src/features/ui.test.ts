@@ -501,3 +501,26 @@ test('lesson-seven word list labels coursebook pages and never labels workbook p
   assert.deepEqual(headings, ['صفحهٔ ۶۰','صفحهٔ ۶۱','صفحهٔ ۶۲','صفحهٔ ۶۳','صفحهٔ ۶۴','صفحهٔ ۶۵','صفحهٔ ۶۶','تکمیلی · کتاب تمرین و صوت'])
   assert.equal((html.match(/class="word-item"/gu) ?? []).length, 55)
 })
+
+test('lesson-six familiarity screen reveals neither meaning, example nor noun article, and offers both paths', async () => {
+  const { transition, currentTask } = await import('../learning/engine.ts')
+  let state = transition(createInitialState(courseBundle, 'Europe/Berlin'), { type: 'select-lesson', lessonId: 'lesson-06' }, courseBundle, now)
+  state = transition(state, { type: 'set-lesson-six-fast', enabled: true }, courseBundle, now)
+  state = transition(state, { type: 'start-session', sessionId: 'screen-ui', seed: 1 }, courseBundle, now)
+  const task = currentTask(state)!
+  const props = propsFor(task)
+  props.bundle = courseBundle; props.state = state
+  const entry = courseBundle.entries.find(entry => entry.entryId === ('entryId' in task ? task.entryId : ''))!
+  const html = renderToStaticMarkup(createElement(view.TaskPanel, { task, props }))
+  assert.ok(html.includes('بلدم؛ بررسی کن') && html.includes('نیاز به تمرین دارم'))
+  assert.ok(html.includes(entry.lemma))
+  assert.ok(!html.includes(entry.meaningFa) && !html.includes(entry.examples[0].de))
+  assert.ok(!html.includes(`>${entry.nounData!.article}</`))
+  assert.ok(!html.includes('چرخاندن کارت و نمایش معنی'))
+  state = transition(state, { type: 'classify-familiarity', taskId: task.taskId, familiar: true }, courseBundle, now)
+  props.state = state
+  const check = currentTask(state)!
+  const checkHtml = renderToStaticMarkup(createElement(view.TaskPanel, { task: check, props }))
+  assert.ok(!checkHtml.includes(`>${entry.nounData!.article}</`))
+  assert.ok(!checkHtml.includes(`— ${entry.nounData!.article} ${entry.lemma}`))
+})

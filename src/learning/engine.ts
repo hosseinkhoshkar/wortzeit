@@ -95,7 +95,9 @@ function orderedRecall(state: AppState, now: string, bundle: ContentBundle): Ent
   return Object.values(state.progress).filter(item => eligible.has(item.entryId) && needsRecall(item, sessionId, now)
     // A due success on the same study date intentionally keeps its old due time.
     // It is complete for this study date; a later day/error can still require recall.
-    && (item.pendingError !== null || !completedIndependent.has(item.entryId)))
+    && (item.pendingError !== null || !completedIndependent.has(item.entryId))
+    && !(state.session?.mode === 'lesson-six-fast' && state.attempts.some(attempt => attempt.sessionId === sessionId
+      && attempt.entryId === item.entryId && attempt.taskId.includes(':fast-check:') && (!attempt.correct || attempt.assisted))))
     .sort((a, b) => {
       // Due scheduled reviews first; pending and unfinished work follow.
       const rank = (item: EntryProgress) => !item.pendingError && isDue(item, now) ? 0 : item.pendingError ? 1 : 2
@@ -174,6 +176,65 @@ function queueAdaptive(state: AppState, bundle: ContentBundle, seed: number): vo
   }
 }
 
+/** Failed checks use ordinary teaching on the next batch; history remains the evidence. */
+function needsFastFallback(state: AppState, entryId: string): boolean {
+  if (state.progress[entryId]?.lessonSixNeedsPractice) return true
+  const failures = state.attempts.filter(attempt => attempt.entryId === entryId && attempt.taskId.includes(':fast-check:')
+    && (!attempt.correct || attempt.assisted))
+  const last = failures.at(-1)
+  const help = state.assistanceEvents.filter(event => event.entryId === entryId && event.taskId.includes(':fast-check:')).at(-1)
+  if (help && (!last || help.at >= last.at) && !state.attempts.some(attempt => attempt.entryId === entryId
+    && !attempt.taskId.includes(':fast-check:') && attempt.independent && attempt.correct && attempt.at >= help.at)) return true
+  if (!last) return false
+  const at = state.attempts.indexOf(last)
+  return !state.attempts.slice(at + 1).some(attempt => attempt.entryId === entryId && !attempt.taskId.includes(':fast-check:')
+    && attempt.independent && attempt.correct)
+}
+
+function queueFastCheck(session: Session, entry: Entry, bundle: ContentBundle): SessionTask[] {
+  const prefix = `${session.sessionId}:fast-check:${entry.entryId}`
+  const tasks: SessionTask[] = [
+    { taskId: `${prefix}:meaning`, kind: 'choose-meaning', entryId: entry.entryId,
+      optionIds: shuffled(currentMeaningOptions(entry, bundle), entry.introductionOrder), fastCheck: true },
+    { taskId: `${prefix}:write`, kind: 'write-word', entryId: entry.entryId, cycleKind: 'initial', fastCheck: true },
+  ]
+  if (entry.nounData) tasks.push({ taskId: `${prefix}:article`, kind: 'choose-article', entryId: entry.entryId,
+    options: shuffled(['der', 'die', 'das'] as const, entry.introductionOrder), fastCheck: true })
+  return tasks
+}
+
+function queueFastLessonSix(state: AppState, bundle: ContentBundle, now: string, seed: number): void {
+  const session = state.session!
+  session.mode = 'lesson-six-fast'
+  const entries = activeEntries(state, bundle)
+  const fallback = entries.filter(entry => needsFastFallback(state, entry.entryId)).slice(0, 5)
+  const candidates = entries.filter(entry => !fallback.includes(entry) && !needsFastFallback(state, entry.entryId)
+    && (!state.progress[entry.entryId] || state.progress[entry.entryId].initialRecallPending && !state.progress[entry.entryId].pendingError))
+    .slice(0, 5 - fallback.length)
+  const reserved = new Set([...fallback, ...candidates].map(entry => entry.entryId))
+  const reviews = orderedRecall(state, now, bundle).filter(progress => !reserved.has(progress.entryId)
+    && (!progress.initialRecallPending || !!progress.pendingError))
+  for (const [index, progress] of reviews.entries()) {
+    const entry = entries.find(entry => entry.entryId === progress.entryId)!
+    session.queue.push(makeRecall(progress, session, `fast-review-${index}`))
+    if (!progress.skills.meaning.unassistedCorrect) session.queue.push({ taskId: `${session.sessionId}:fast-review-meaning:${entry.entryId}`,
+      kind: 'choose-meaning', entryId: entry.entryId, optionIds: shuffled(currentMeaningOptions(entry, bundle), seed + index) })
+    if (entry.nounData && (!progress.skills.article?.unassistedCorrect || progress.skills.article.wrong > progress.skills.article.unassistedCorrect)) {
+      session.queue.push({ taskId: `${session.sessionId}:fast-review-article:${entry.entryId}`, kind: 'choose-article', entryId: entry.entryId,
+        options: shuffled(['der', 'die', 'das'] as const, seed + index) })
+    }
+  }
+  for (const entry of fallback) {
+    session.queue.push({ taskId: `${session.sessionId}:fallback:${entry.entryId}:card`, kind: 'flashcard', entryId: entry.entryId, revealed: false })
+    queueNewEntryPractice(session, entry, seed, bundle)
+  }
+  session.queue.push(...candidates.map(entry => ({ taskId: `${session.sessionId}:screen:${entry.entryId}`,
+    kind: 'flashcard' as const, entryId: entry.entryId, revealed: false, screening: true as const })))
+  // Keep actual due reverse reviews without adding repeated recognition games.
+  const reverseIds = selectReverseEntries(state, bundle, [...reserved], now, seed)
+  session.queue.push(...mixReverseCards([], reverseIds, session.sessionId, seed))
+}
+
 /** Introduce only the card actually reached; merely planning five cards does not count. */
 function activateCurrent(state: AppState, now: string, bundle: ContentBundle): void {
   const session = state.session!
@@ -225,6 +286,11 @@ function start(state: AppState, command: Extract<LearningCommand, { type: 'start
     introducedEntryIds: [], draft: '', feedback: null, activeMs: 0, targetAcknowledged: false, targetAcknowledgedDate: null,
   }
   state.session = session
+  if (state.activeLessonId === 'lesson-06' && state.lessonSixFastTrack) {
+    queueFastLessonSix(state, bundle, now, command.seed)
+    activateCurrent(state, now, bundle)
+    return
+  }
   session.queue.push(...orderedRecall(state, now, bundle).map((progress, index) => makeRecall(progress, session, `start-${index}`)))
   queueAdaptive(state, bundle, command.seed)
   const newEntries = activeEntries(state, bundle).filter(entry => !state.progress[entry.entryId])
@@ -282,6 +348,7 @@ function assist(state: AppState, command: Extract<LearningCommand, { type: 'assi
   if (task.kind !== 'match' && command.entryId && command.entryId !== task.entryId) return false
   if (!entryId || !state.progress[entryId]) return false
   task.assisted = true
+  if (task.fastCheck) state.progress[entryId].lessonSixNeedsPractice = true
   state.assistanceEvents.push({ eventId: command.eventId, sessionId: session.sessionId, taskId: task.taskId,
     entryId, kind: command.kind, at: now, studyDate: studyDate(now, state.settings.studyTimeZone) })
   applySchedule(state.progress[entryId], { kind: 'assisted', sessionId: session.sessionId, now })
@@ -368,6 +435,8 @@ function answer(state: AppState, command: Extract<LearningCommand, { type: 'answ
     if (task.kind === 'match') task.matchedEntryIds.push(entryId)
     if (independent) applySchedule(state.progress[entryId], { kind: 'independent-success', date, now })
   } else markWrong(state, entryId, now)
+  if (task.fastCheck && (!correct || helped)) state.progress[entryId].lessonSixNeedsPractice = true
+  else if (!task.fastCheck && independent && correct) delete state.progress[entryId].lessonSixNeedsPractice
   session.feedback = {
     attemptId: command.attemptId, entryId, correct,
     expectedAnswer: task.kind === 'cloze' ? entry.cloze.acceptedAnswers[0]
@@ -417,7 +486,11 @@ export function transition(state: AppState, command: LearningCommand, bundle: Co
     next.session.targetAcknowledged = false
     next.session.targetAcknowledgedDate = null
   }
-  if (command.type === 'select-lesson') {
+  if (command.type === 'set-lesson-six-fast') {
+    if (state.activeLessonId !== 'lesson-06' || typeof command.enabled !== 'boolean'
+      || (state.lessonSixFastTrack ?? false) === command.enabled) return state
+    next.lessonSixFastTrack = command.enabled
+  } else if (command.type === 'select-lesson') {
     if (command.lessonId === state.activeLessonId || !getLessons(bundle).some(lesson => lesson.lessonId === command.lessonId)) return state
     if (next.session) {
       if (next.session.state === 'active') next.session.state = 'paused'
@@ -456,8 +529,20 @@ export function transition(state: AppState, command: LearningCommand, bundle: Co
       if (session.state !== 'active' && command.type !== 'assist') return state
       const task = session.queue[session.cursor]
       if (!task || task.taskId !== command.taskId) return state
-      if (command.type === 'reveal-card') {
-        if ((task.kind !== 'flashcard' && task.kind !== 'reverse-card') || task.revealed) return state
+      if (command.type === 'classify-familiarity') {
+        if (session.lessonId !== 'lesson-06' || session.mode !== 'lesson-six-fast' || task.kind !== 'flashcard'
+          || !task.screening || task.revealed || typeof command.familiar !== 'boolean' || session.feedback) return state
+        const entry = entryMap(bundle).get(task.entryId)!
+        if (command.familiar) session.queue.splice(session.cursor, 1, ...queueFastCheck(session, entry, bundle))
+        else {
+          delete task.screening
+          next.progress[task.entryId].lessonSixNeedsPractice = true
+          const tail = session.queue.splice(session.cursor + 1)
+          queueNewEntryPractice(session, entry, 0, bundle)
+          session.queue.push(...tail)
+        }
+      } else if (command.type === 'reveal-card') {
+        if ((task.kind !== 'flashcard' && task.kind !== 'reverse-card') || task.revealed || task.screening) return state
         task.revealed = true
       } else if (command.type === 'rate-reverse') {
         const progress = task.kind === 'reverse-card' ? next.reverseProgress[task.entryId] : null
@@ -481,7 +566,7 @@ export function transition(state: AppState, command: LearningCommand, bundle: Co
         if (!command.attemptId || !answer(next, command, bundle, now)) return state
         initializeReverseProgress(next, bundle)
       } else if (command.type === 'next') {
-        if (task.kind === 'reverse-card' || (task.kind === 'flashcard' ? !task.revealed : !session.feedback)) return state
+        if (task.screening || task.kind === 'reverse-card' || (task.kind === 'flashcard' ? !task.revealed : !session.feedback)) return state
         const stayOnMatch = task.kind === 'match' && task.matchedEntryIds.length < 4
         session.feedback = null
         session.draft = ''

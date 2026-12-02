@@ -30,16 +30,30 @@ export function validateState(value: unknown, bundle: ContentBundle): asserts va
   if (!validateGrammar(state.grammar) || state.grammar?.session?.state === 'active' && state.session?.state === 'active') fail()
   const grammarSessions = [state.grammar?.session, ...Object.values(state.grammar?.savedSessions ?? {})]
   if (grammarSessions.some(grammar => grammar && [state.session, ...Object.values(state.savedSessions)].some(session => session?.sessionId === grammar.sessionId))) fail()
+  if (state.lessonSixFastTrack !== undefined && typeof state.lessonSixFastTrack !== 'boolean') fail()
   const known = new Set(bundle.entries.map(entry => entry.entryId))
+  if (!isRecord(state.progress)) fail()
+  for (const [id, progress] of Object.entries(state.progress)) {
+    if (progress?.lessonSixNeedsPractice !== undefined && (progress.lessonSixNeedsPractice !== true
+      || !bundle.entries.some(entry => entry.entryId === id && entry.introducedInLessonId === 'lesson-06'))) fail()
+  }
   const sessions = [state.session, ...Object.values(state.savedSessions)].filter((session): session is Session => session !== null)
   const project = (session: Session | null): VersionThreeSession | null => {
     if (session === null) return null
     if (!isRecord(session) || !Array.isArray(session.queue) || !integer(session.cursor, 0, session.queue.length)
       || !['active', 'paused', 'ended'].includes(session.state)) fail()
+    if (session.mode !== undefined && (session.mode !== 'lesson-six-fast' || session.lessonId !== 'lesson-06')) fail()
     const ids = new Set<string>(), reverseIds = new Set<string>()
     for (const task of session.queue) {
       if (!isRecord(task) || typeof task.taskId !== 'string' || !task.taskId || ids.has(task.taskId)) fail()
       ids.add(task.taskId)
+      if (task.screening !== undefined && (task.screening !== true || task.kind !== 'flashcard' || task.revealed
+        || session.mode !== 'lesson-six-fast' || task.fastCheck !== undefined)) fail()
+      if (task.fastCheck !== undefined && (task.fastCheck !== true || session.mode !== 'lesson-six-fast'
+        || !['choose-meaning', 'write-word', 'choose-article'].includes(task.kind)
+        || !task.taskId.startsWith(`${session.sessionId}:fast-check:${'entryId' in task ? task.entryId : ''}:`))) fail()
+      if ((task.fastCheck || task.screening) && !bundle.entries.some(entry => entry.entryId === ('entryId' in task ? task.entryId : '')
+        && entry.introducedInLessonId === 'lesson-06')) fail()
       if (task.kind === 'reverse-card') {
         if (!known.has(task.entryId) || !isRecord(state.reverseProgress[task.entryId])
           || typeof task.revealed !== 'boolean' || task.assisted !== undefined
