@@ -3,6 +3,7 @@ import test from 'node:test'
 import { courseBundle as bundle } from '../content/catalog.ts'
 import { lessonStudyEntries } from '../content/lesson-vocabulary.ts'
 import { createInitialState, currentTask, transition } from './engine.ts'
+import { createProgress } from './schedule.ts'
 import { validateState } from '../storage/index.ts'
 import type { AppState, LearningCommand } from '../contracts/index.ts'
 
@@ -138,19 +139,15 @@ test('enabling fast mode preserves an unfinished old queue, draft and evidence; 
   assert.ok(!enabled.session!.queue.some(task => task.screening || task.fastCheck))
 })
 
-test('previously introduced but unfinished clean words are screened in small batches instead of forcing all old initial recalls', () => {
-  let state = startFast()
-  // Visit five words without completing their first independent recall.
-  for (let index = 0; index < 5; index++) {
-    const task = currentTask(state)!
-    state = step(state, { type: 'classify-familiarity', taskId: task.taskId, familiar: true })
-    // End the batch as soon as the first check appears; progress stays genuinely unfinished.
-    state = step(state, { type: 'end-session' })
-    state = step(state, { type: 'start-session', sessionId: `unfinished-${index}`, seed: index })
-    assert.equal(currentTask(state)!.screening, true)
-  }
+test('twenty previously introduced unfinished words produce only five screening cards, not twenty ordinary recalls', () => {
+  let state = step(createInitialState(bundle, 'Europe/Berlin'), { type: 'select-lesson', lessonId: 'lesson-06' })
+  for (const entry of entries.slice(0, 20)) state.progress[entry.entryId] = createProgress(entry, now)
+  state = step(state, { type: 'set-lesson-six-fast', enabled: true })
+  state = step(state, { type: 'start-session', sessionId: 'old-initial-many', seed: 1 })
   assert.equal(state.attempts.length, 0)
-  assert.equal(state.session!.queue.filter(task => task.screening).length, 5)
+  assert.equal(state.session!.queue.length, 5)
+  assert.ok(state.session!.queue.every(task => task.screening))
+  assert.equal(state.session!.introducedEntryIds.length, 0)
 })
 
 test('assistance in a fast check cannot earn a shortcut and survives pausing before an answer', () => {
