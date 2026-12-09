@@ -261,7 +261,7 @@ function TaskPanel({ task, props }: { task: SessionTask; props: WortzeitUIProps 
   const helpedEntry = assistance ? bundle.entries.find(item => item.entryId === assistance.entryId) : entry
   const writtenTask = task.kind === 'write-word' || task.kind === 'cloze'
   const skipKnown = canSkipKnownWord(state)
-  const skipKnownButton = skipKnown && <button type="button" className="secondary-button wide skip-known-word" disabled={disabled} onClick={() => void send({ type: 'skip-known-word', taskId: task.taskId })}>بلدم؛ انتقال به مرور</button>
+  const skipKnownButton = skipKnown && <button type="button" className={task.kind === 'flashcard' ? 'secondary-button wide skip-known-word' : 'text-button skip-known-inline'} disabled={disabled} onClick={() => void send({ type: 'skip-known-word', taskId: task.taskId })}>بلدم؛ انتقال به مرور</button>
   const reverseExample = entry && task.kind === 'reverse-card' && task.revealed ? getReverseExample(entry, state.reverseReviews) : null
   return <div className={`task-content task-${task.kind} ${feedback ? 'has-feedback' : ''}`}>
     <PronunciationStatus />
@@ -350,8 +350,8 @@ function TaskPanel({ task, props }: { task: SessionTask; props: WortzeitUIProps 
     {task.kind !== 'flashcard' && task.kind !== 'reverse-card' && (!feedback || task.kind === 'match') && <section className="assistance-panel" aria-label="کمک در تمرین"><div className="assistance-actions">
       <DetailSheet title="مثال راهنما" label="دیدن مثال راهنما" disabled={disabled || !!feedback} beforeOpen={() => send({ type: 'assist', taskId: task.taskId, eventId: crypto.randomUUID(), kind: 'hint' })}><p>با دیدن راهنما این تلاش با کمک ثبت می‌شود.</p>{task.assisted && helpedEntry && <ExampleBlock entry={helpedEntry} />}</DetailSheet>
       <DetailSheet title="پاسخ تمرین" label="نمایش پاسخ" disabled={disabled || !!feedback} beforeOpen={() => send({ type: 'assist', taskId: task.taskId, eventId: crypto.randomUUID(), kind: 'answer' })}><p>این تلاش مستقل محسوب نمی‌شود.</p>{task.assisted && helpedEntry && <p>پاسخ: {task.kind === 'choose-article' || task.kind === 'match' ? <><SpokenWord entry={helpedEntry} /><span> — {helpedEntry.meaningFa}</span></> : writtenTask ? <SpokenWord entry={helpedEntry} showArticle={false} /> : <bdi lang="fa" dir="rtl">{helpedEntry.meaningFa}</bdi>}</p>}</DetailSheet>
+      {skipKnownButton}
     </div></section>}
-    {task.kind !== 'flashcard' && skipKnownButton}
     {feedback && task.kind !== 'match' && task.kind !== 'reverse-card' && <div className={`feedback ${feedback.correct ? 'feedback-correct' : 'feedback-wrong'} ${feedback.assisted ? 'feedback-assisted' : ''}`} role="status" aria-live="polite">
       <div className="feedback-title"><span className="feedback-symbol"><Icon name={feedback.correct ? 'check' : 'close'} /></span><strong>{feedback.correct ? feedback.assisted ? 'درست بود؛ این تلاش با کمک ثبت شد.' : 'درست بود، آفرین!' : 'این بار درست نبود؛ با هم مرور کنیم.'}</strong></div>
       {(writtenTask || !feedback.correct) && <p className="correct-answer">{writtenTask ? 'صورت معیار:' : 'پاسخ درست:'} {writtenTask || task.kind === 'choose-article'
