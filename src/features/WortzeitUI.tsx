@@ -1,3 +1,4 @@
+import { canSkipKnownWord } from '../learning/engine.ts'
 import { grammarQuestions, grammarLessons } from '../content/grammar-catalog.ts'
 import { grammarFeedback, grammarStats } from '../learning/grammar.ts'
 import { Fragment, createContext, useContext, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
@@ -259,13 +260,15 @@ function TaskPanel({ task, props }: { task: SessionTask; props: WortzeitUIProps 
   const assistance = state.assistanceEvents.filter(event => event.taskId === task.taskId).at(-1)
   const helpedEntry = assistance ? bundle.entries.find(item => item.entryId === assistance.entryId) : entry
   const writtenTask = task.kind === 'write-word' || task.kind === 'cloze'
+  const skipKnown = canSkipKnownWord(state)
+  const skipKnownButton = skipKnown && <button type="button" className="secondary-button wide skip-known-word" disabled={disabled} onClick={() => void send({ type: 'skip-known-word', taskId: task.taskId })}>بلدم؛ انتقال به مرور</button>
   const reverseExample = entry && task.kind === 'reverse-card' && task.revealed ? getReverseExample(entry, state.reverseReviews) : null
   return <div className={`task-content task-${task.kind} ${feedback ? 'has-feedback' : ''}`}>
     <PronunciationStatus />
     {task.kind === 'flashcard' && task.screening && entry && <>
-      <div className="task-heading"><span className="eyebrow">مسیر سریع · درس ۶</span><h1>این واژه را بلدی؟</h1><p>«بلدم» فقط بررسی کوتاه را شروع می‌کند؛ امتیاز نمی‌دهد.</p></div>
+      <div className="task-heading"><span className="eyebrow">مسیر سریع · درس ۶</span><h1>این واژه را بلدی؟</h1><p>می‌توانی بررسی کوتاه را انجام بدهی یا واژهٔ آشنا را مستقیم به مرور فردا بفرستی.</p></div>
       <div className="fast-screen-word"><SpokenWord entry={entry} showArticle={false} icon /></div>
-      <div className="fast-screen-actions"><button type="button" className="primary-button wide" disabled={disabled} onClick={() => void send({ type: 'classify-familiarity', taskId: task.taskId, familiar: true })}>بلدم؛ بررسی کن</button><button type="button" className="secondary-button wide" disabled={disabled} onClick={() => void send({ type: 'classify-familiarity', taskId: task.taskId, familiar: false })}>نیاز به تمرین دارم</button></div>
+      <div className="fast-screen-actions"><button type="button" className="primary-button wide" disabled={disabled} onClick={() => void send({ type: 'classify-familiarity', taskId: task.taskId, familiar: true })}>بلدم؛ بررسی کن</button><button type="button" className="secondary-button wide" disabled={disabled} onClick={() => void send({ type: 'classify-familiarity', taskId: task.taskId, familiar: false })}>نیاز به تمرین دارم</button>{skipKnownButton}</div>
     </>}
     {task.kind === 'flashcard' && !task.screening && entry && <>
       <div className="task-heading"><span className="eyebrow"><Icon name="book" /> کارت {number(cardIndex + 1)} از {number(cards.length)}</span><h1>یک دوست تازه برای حافظه‌ات.</h1><p>کارت را بچرخان و معنی و مثال را ببین.</p></div>
@@ -277,6 +280,7 @@ function TaskPanel({ task, props }: { task: SessionTask; props: WortzeitUIProps 
         </div>
       </div>
       <div className="card-detail-row">{task.revealed ? <><MoreExamples entry={entry} currentExampleId={entry.examples[0]?.exampleId} /><Sources entry={entry} bundle={bundle} /></> : <span>برای دیدن معنی، کارت را لمس کن.</span>}</div>
+      {skipKnownButton}
       <button type="button" className="primary-button wide flashcard-next" onClick={next} disabled={disabled || !task.revealed}>{nextIsCard ? 'کارت بعدی' : 'برویم سراغ تمرین'} <Icon name="arrow" /></button>
     </>}
     {task.kind === 'reverse-card' && entry && <>
@@ -347,6 +351,7 @@ function TaskPanel({ task, props }: { task: SessionTask; props: WortzeitUIProps 
       <DetailSheet title="مثال راهنما" label="دیدن مثال راهنما" disabled={disabled || !!feedback} beforeOpen={() => send({ type: 'assist', taskId: task.taskId, eventId: crypto.randomUUID(), kind: 'hint' })}><p>با دیدن راهنما این تلاش با کمک ثبت می‌شود.</p>{task.assisted && helpedEntry && <ExampleBlock entry={helpedEntry} />}</DetailSheet>
       <DetailSheet title="پاسخ تمرین" label="نمایش پاسخ" disabled={disabled || !!feedback} beforeOpen={() => send({ type: 'assist', taskId: task.taskId, eventId: crypto.randomUUID(), kind: 'answer' })}><p>این تلاش مستقل محسوب نمی‌شود.</p>{task.assisted && helpedEntry && <p>پاسخ: {task.kind === 'choose-article' || task.kind === 'match' ? <><SpokenWord entry={helpedEntry} /><span> — {helpedEntry.meaningFa}</span></> : writtenTask ? <SpokenWord entry={helpedEntry} showArticle={false} /> : <bdi lang="fa" dir="rtl">{helpedEntry.meaningFa}</bdi>}</p>}</DetailSheet>
     </div></section>}
+    {task.kind !== 'flashcard' && skipKnownButton}
     {feedback && task.kind !== 'match' && task.kind !== 'reverse-card' && <div className={`feedback ${feedback.correct ? 'feedback-correct' : 'feedback-wrong'} ${feedback.assisted ? 'feedback-assisted' : ''}`} role="status" aria-live="polite">
       <div className="feedback-title"><span className="feedback-symbol"><Icon name={feedback.correct ? 'check' : 'close'} /></span><strong>{feedback.correct ? feedback.assisted ? 'درست بود؛ این تلاش با کمک ثبت شد.' : 'درست بود، آفرین!' : 'این بار درست نبود؛ با هم مرور کنیم.'}</strong></div>
       {(writtenTask || !feedback.correct) && <p className="correct-answer">{writtenTask ? 'صورت معیار:' : 'پاسخ درست:'} {writtenTask || task.kind === 'choose-article'
@@ -370,8 +375,8 @@ function LessonWordList({ entries, props }: { entries: Entry[]; props: WortzeitU
     {Number.isFinite(pages.get(entry.entryId)) && (index === 0 || pages.get(entries[index - 1].entryId) !== pages.get(entry.entryId)) && <h2 className="word-page-heading">صفحهٔ {number(pages.get(entry.entryId)!)}</h2>}
     {state.activeLessonId === 'lesson-07' && !Number.isFinite(pages.get(entry.entryId)) && (index === 0 || Number.isFinite(pages.get(entries[index - 1].entryId))) && <h2 className="word-page-heading">تکمیلی · کتاب تمرین و صوت</h2>}
     <details className="word-item" key={entry.entryId} onToggle={event => { if (!event.currentTarget.open) playback.stopScope(entry.entryId) }}>
-          <summary><span className="word-item-main"><SpeechScope value={entry.entryId}><SpokenWord entry={entry} /></SpeechScope><span>{entry.meaningFa}</span></span><span className={`word-status status-${statuses[entry.entryId]}`}><i />{statusLabels[statuses[entry.entryId]]}</span><span className="details-chevron" aria-hidden="true">⌄</span></summary>
-          <div className="word-item-details"><SpeechScope value={entry.entryId}><ExampleBlock entry={entry} /><MoreExamples entry={entry} currentExampleId={entry.examples[0]?.exampleId} />{entry.introducedInLessonId !== state.activeLessonId && <p className="tiny-label">واژهٔ مشترک با درس دیگر؛ پیشرفت قبلی حفظ شده است.</p>}<SkillDetails entry={entry} progress={state.progress[entry.entryId]} /><ReverseSkillDetails progress={state.reverseProgress?.[entry.entryId]} now={now} /><Sources entry={entry} bundle={bundle} lessonId={state.activeLessonId} />{state.progress[entry.entryId]?.nextDueAt && <p className="word-due">مرور بعدی: {dateLabel(state.progress[entry.entryId].nextDueAt, now)}</p>}</SpeechScope></div>
+          <summary><span className="word-item-main"><SpeechScope value={entry.entryId}><SpokenWord entry={entry} /></SpeechScope><span>{entry.meaningFa}</span></span><span className={`word-status status-${statuses[entry.entryId]}`}><i />{state.progress[entry.entryId]?.selfReportedKnownAt && statuses[entry.entryId] === 'learning' ? 'در انتظار مرور' : statusLabels[statuses[entry.entryId]]}</span><span className="details-chevron" aria-hidden="true">⌄</span></summary>
+          <div className="word-item-details"><SpeechScope value={entry.entryId}><ExampleBlock entry={entry} /><MoreExamples entry={entry} currentExampleId={entry.examples[0]?.exampleId} />{entry.introducedInLessonId !== state.activeLessonId && <p className="tiny-label">واژهٔ مشترک با درس دیگر؛ پیشرفت قبلی حفظ شده است.</p>}<SkillDetails entry={entry} progress={state.progress[entry.entryId]} />{state.progress[entry.entryId]?.selfReportedKnownAt && <p className="tiny-label">با انتخاب خودت وارد مرور شده؛ اعلام آشنایی امتیاز یا تثبیت نیست.</p>}<ReverseSkillDetails progress={state.reverseProgress?.[entry.entryId]} now={now} /><Sources entry={entry} bundle={bundle} lessonId={state.activeLessonId} />{state.progress[entry.entryId]?.nextDueAt && <p className="word-due">مرور بعدی: {dateLabel(state.progress[entry.entryId].nextDueAt, now)}</p>}</SpeechScope></div>
         </details></Fragment>)}</div>
 }
 

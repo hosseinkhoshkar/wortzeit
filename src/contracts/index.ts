@@ -64,6 +64,7 @@ export interface ContentBundle {
   provenance: { file: string; reviewStatus: 'excerpt-checked'; noteFa: string }
 }
 export interface EntryProgress {
+  selfReportedKnownAt?: string
   lessonSixNeedsPractice?: true
   entryId: string
   introducedAt: string
@@ -186,6 +187,7 @@ export type LearningCommand =
   | { type: 'start-session'; sessionId: string; seed: number }
   | { type: 'select-lesson'; lessonId: string }
   | { type: 'set-lesson-six-fast'; enabled: boolean }
+  | { type: 'skip-known-word'; taskId: string }
   | { type: 'classify-familiarity'; taskId: string; familiar: boolean }
   | { type: 'reveal-card'; taskId: string }
   | { type: 'rate-reverse'; taskId: string; reviewId: string; correct: boolean }

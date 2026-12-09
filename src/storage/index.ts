@@ -34,6 +34,9 @@ export function validateState(value: unknown, bundle: ContentBundle): asserts va
   const known = new Set(bundle.entries.map(entry => entry.entryId))
   if (!isRecord(state.progress)) fail()
   for (const [id, progress] of Object.entries(state.progress)) {
+    if (progress?.selfReportedKnownAt !== undefined && (!validDate(progress.selfReportedKnownAt)
+      || Date.parse(progress.selfReportedKnownAt) < Date.parse(progress.introducedAt) || progress.initialRecallPending
+      || progress.nextDueAt === null)) fail()
     if (progress?.lessonSixNeedsPractice !== undefined && (progress.lessonSixNeedsPractice !== true
       || !bundle.entries.some(entry => entry.entryId === id && entry.introducedInLessonId === 'lesson-06'))) fail()
   }
