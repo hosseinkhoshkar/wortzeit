@@ -12,7 +12,7 @@ interface WriterOptions {
 }
 export class CommandWriter {
   private state: AppState
-  private queue: LearningCommand[] = []
+  private queue: (LearningCommand | { type: 'cloud-operation'; run: (state: AppState) => Promise<AppState> })[] = []
   private running: Promise<void> | null = null
   private failure: unknown = null
   private closed = false
@@ -33,6 +33,20 @@ export class CommandWriter {
     if (this.failure) return Promise.reject(this.failure)
     this.updateBusy()
     return this.flush()
+  }
+
+  /** Serialize an atomic cloud install after every previously accepted learning command. */
+  exclusive(run: (state: AppState) => Promise<AppState>): Promise<void> {
+    if (this.closed) return Promise.reject(new Error('این جلسه دیگر نویسندهٔ فعال نیست.'))
+    if (this.failure) return Promise.reject(this.failure)
+    // Cloud failures must never poison the learning queue or replay a network operation.
+    let failure: unknown
+    const job = { type: 'cloud-operation' as const, run: async (state: AppState) => {
+      try { return await run(state) } catch (error) { failure = error; return state }
+    } }
+    this.queue.push(job)
+    if (this.failure) return Promise.reject(this.failure)
+    return this.flush().then(() => { if (failure) throw failure })
   }
 
   retry(): Promise<void> {
@@ -59,9 +73,11 @@ export class CommandWriter {
         do {
           while (this.queue.length) {
             const before = this.state
-            const after = transition(before, this.queue[0], this.options.bundle, this.options.now())
+            const command = this.queue[0]
+            const after = command.type === 'cloud-operation' ? await command.run(before)
+              : transition(before, command, this.options.bundle, this.options.now())
             if (after !== before) {
-              await this.options.save(after, before.revision)
+              if (command.type !== 'cloud-operation') await this.options.save(after, before.revision)
               this.state = after
               this.options.onSaved(after)
             }

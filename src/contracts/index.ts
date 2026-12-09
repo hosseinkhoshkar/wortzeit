@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import type { GrammarState, GrammarCommand } from '../learning/grammar.ts'
 /** Multi-lesson state. Frozen v1/v2 contracts support lossless progress upgrades. */
 export const SCHEMA_VERSION = 4 as const
@@ -227,6 +228,7 @@ export interface LessonSummary {
   stabilized: number
 }
 export interface WortzeitUIProps {
+  accountPanel?: ReactNode
   bundle: ContentBundle
   state: AppState
   stats: HomeStats

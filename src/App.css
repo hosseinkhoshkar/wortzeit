@@ -207,3 +207,22 @@
 
 .fast-screen-word{flex:1;display:flex;align-items:center;justify-content:center;min-height:0;padding:16px;background:#f4edfb;border-radius:22px;overflow-wrap:anywhere}.fast-screen-word .german-word{font-size:clamp(23px,6vw,36px)}.fast-screen-actions{display:grid;gap:8px;flex-shrink:0}.fast-feedback-note{font-size:13px;line-height:1.8}.fast-mode-control{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}.fast-mode-switch{border:1px solid #a68fc4;border-radius:12px;background:#fff9ed;color:#41335f;padding:8px 10px;min-height:40px;font:inherit;font-size:12px;cursor:pointer}.fast-mode-switch[aria-checked="true"]{background:#d7f0e5;border-color:#398370}.fast-mode-control .details-trigger{font-size:10px;min-height:32px}@media(max-width:720px){.hero-copy:has(.fast-mode-control){width:100%}.hero-panel:has(.fast-mode-control) .garden-illustration{display:none}.hero-copy:has(.fast-mode-control)>p{display:none}.fast-mode-control{margin-top:5px;gap:4px}.fast-mode-switch{padding:5px 8px;min-height:36px;font-size:11px}.fast-mode-control .details-trigger{font-size:9px}.hero-copy:has(.fast-mode-control) h2{margin:4px 0}.hero-copy:has(.fast-mode-control) .hero-button{margin-top:6px}.fast-feedback-note{font-size:11px}}
 @media(max-width:720px){.hero-copy:has(.fast-mode-control) h2{font-size:18px;line-height:1.25;max-width:100%;margin:4px 0}.fast-mode-control{flex-wrap:nowrap;width:100%;justify-content:space-between}.fast-mode-switch{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;line-height:1.4;min-height:36px;padding:4px 8px;flex-shrink:0}.fast-mode-control .details-trigger{padding:4px;line-height:1.4;white-space:nowrap}}
+
+/* Optional account UI: its long forms scroll independently on small screens. */
+.account-panel { display: grid; gap: 16px; max-width: 760px; margin-inline: auto; padding-bottom: 20px; }
+.account-card { background: white; border: 1px solid #e6e1ee; border-radius: 20px; padding: 20px; overflow-wrap: anywhere; }
+.account-card h2, .account-card h3 { margin: 0 0 12px; }
+.account-card p { line-height: 1.9; }
+.account-card form, .account-card label { display: grid; gap: 10px; margin-block: 14px; }
+.account-card input { width: 100%; min-width: 0; min-height: 48px; border: 1px solid #bcb2cd; border-radius: 12px; padding: 10px; font: inherit; background: #fcfbff; }
+.account-card button { min-height: 44px; max-width: 100%; white-space: normal; }
+.account-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-block: 16px; }
+.account-choice { border-color: #9c87bb; }
+.account-error { color: #962e37; background: #fff1f2; padding: 12px; border-radius: 12px; }
+.backup-row { display: block; margin-block: 8px; text-align: start; }
+.page-account .app-main { overflow-y: auto; min-height: 0; }
+@media (max-width: 600px) {
+  .app-header:has(.account-open) { flex-wrap: wrap; gap: 6px 12px; }
+  .account-open { font-size: 12px; margin-inline-start: auto; }
+  .account-card { padding: 16px; }
+}
