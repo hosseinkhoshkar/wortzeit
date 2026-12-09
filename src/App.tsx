@@ -1,3 +1,4 @@
+import { useAccount } from './cloud/use-account.tsx'
 import { DEFAULT_STUDY_TIME_ZONE } from './learning/streak.ts'
 import { useEffect, useRef, useState } from 'react'
 import type { AppState, LearningCommand, OfflineStatus } from './contracts/index.ts'
@@ -23,6 +24,9 @@ export default function App() {
   const [now, setNow] = useState(() => new Date().toISOString())
   const writer = useRef<CommandWriter | null>(null)
   const activity = useRef<ActivityTracker | null>(null)
+  const account = useAccount(state, writer, bundle)
+  const onCloudSaved = useRef(account.saved)
+  onCloudSaved.current = account.saved
   const [sessionVisible, setSessionVisible] = useState(false)
   const booting = useRef(false)
   const [bootAttempt, setBootAttempt] = useState(0)
@@ -46,7 +50,7 @@ export default function App() {
       const initial = loaded ?? createInitialState(bundle, DEFAULT_STUDY_TIME_ZONE)
       const startupWriter = new CommandWriter(initial, {
         bundle, now: () => new Date().toISOString(), save: saveState,
-        onSaved: saved => { if (!disposed) { setState(saved); setNow(new Date().toISOString()) } },
+        onSaved: saved => { if (!disposed) { onCloudSaved.current(saved); setState(saved); setNow(new Date().toISOString()) } },
         onBusy: value => { if (!disposed) setBusy(value) },
         onError: failure => { if (!disposed) setError(failure ? message(failure) : null) },
       })
@@ -169,7 +173,7 @@ export default function App() {
       : <p role="status">{bootAttempt > 0 ? 'در حال گرفتن دسترسی و بازیابی جلسه…' : 'در حال آماده‌کردن واژه‌ها…'}</p>}
   </main>
 
-  return <WortzeitUI bundle={bundle} state={state} stats={getHomeStats(state, bundle, now)}
+  return <WortzeitUI accountPanel={account.panel} bundle={bundle} state={state} stats={getHomeStats(state, bundle, now)}
     summary={summarizeSession(state, now)} statuses={Object.fromEntries(bundle.entries.map(entry =>
       [entry.entryId, getEntryStatus(state, entry.entryId, now)]))} now={now} busy={busy}
     error={error} offlineStatus={offlineStatus} onCommand={onCommand} onRetry={retry}
