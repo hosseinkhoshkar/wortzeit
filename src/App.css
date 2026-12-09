@@ -209,7 +209,8 @@
 @media(max-width:720px){.hero-copy:has(.fast-mode-control) h2{font-size:18px;line-height:1.25;max-width:100%;margin:4px 0}.fast-mode-control{flex-wrap:nowrap;width:100%;justify-content:space-between}.fast-mode-switch{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;line-height:1.4;min-height:36px;padding:4px 8px;flex-shrink:0}.fast-mode-control .details-trigger{padding:4px;line-height:1.4;white-space:nowrap}}
 
 /* Optional account UI: its long forms scroll independently on small screens. */
-.account-panel { display: grid; gap: 16px; max-width: 760px; margin-inline: auto; padding-bottom: 20px; }
+.account-label-short { display: none; }
+.account-panel { flex-shrink: 0; display: grid; gap: 16px; max-width: 760px; margin-inline: auto; padding-bottom: 20px; }
 .account-card { background: white; border: 1px solid #e6e1ee; border-radius: 20px; padding: 20px; overflow-wrap: anywhere; }
 .account-card h2, .account-card h3 { margin: 0 0 12px; }
 .account-card p { line-height: 1.9; }
@@ -222,7 +223,9 @@
 .backup-row { display: block; margin-block: 8px; text-align: start; }
 .page-account .app-main { overflow-y: auto; min-height: 0; }
 @media (max-width: 600px) {
-  .app-header:has(.account-open) { flex-wrap: wrap; gap: 6px 12px; }
+  .app-header:has(.account-open) { flex-wrap: nowrap; gap: 6px; }
+  .account-label-long { display: none; }
+  .account-label-short { display: inline; }
   .account-open { font-size: 12px; margin-inline-start: auto; }
   .account-card { padding: 16px; }
 }
