@@ -143,7 +143,7 @@ export default function App() {
   }, [])
 
   const onCommand = (command: LearningCommand): Promise<void> => {
-    if (command.type === 'next' || command.type === 'rate-reverse' || command.type === 'grammar-next' || command.type === 'classify-familiarity') activity.current?.flush()
+    if (command.type === 'skip-known-word' || command.type === 'next' || command.type === 'rate-reverse' || command.type === 'grammar-next' || command.type === 'classify-familiarity') activity.current?.flush()
     if (command.type === 'pause' || command.type === 'end-session' || command.type === 'select-lesson' || command.type === 'grammar-pause' || command.type === 'grammar-start') activity.current?.stop()
     return writer.current?.submit(command) ?? Promise.resolve()
   }

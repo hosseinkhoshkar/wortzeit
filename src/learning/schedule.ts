@@ -1,3 +1,4 @@
+import { calendarDaysAfter } from './reverse.ts'
 import { REVIEW_DAYS } from '../contracts/index.ts'
 import type { Entry, EntryProgress, SkillProgress } from '../contracts/index.ts'
 
@@ -20,8 +21,15 @@ export function isDue(progress: EntryProgress, now: string): boolean {
 /** The sole owner of changes to nextDueAt, interval and the scheduled success chain. */
 export function applySchedule(progress: EntryProgress, event:
   | { kind: 'wrong-answer' | 'assisted'; sessionId: string; now: string }
-  | { kind: 'independent-success'; date: string; now: string },
+  | { kind: 'independent-success'; date: string; now: string }
+  | { kind: 'self-known'; now: string; timeZone: string },
 ): void {
+  if (event.kind === 'self-known') {
+    progress.selfReportedKnownAt = event.now
+    progress.initialRecallPending = false
+    progress.nextDueAt = calendarDaysAfter(event.now, 1, event.timeZone)
+    return
+  }
   if (event.kind !== 'independent-success') {
     progress.pendingError = { sessionId: event.sessionId, remainingOtherAnswers: 3, at: event.now, reason: event.kind }
     progress.intervalIndex = 0

@@ -68,6 +68,14 @@ function entryMap(bundle: ContentBundle): Map<string, Entry> {
   return new Map(bundle.entries.map(entry => [entry.entryId, entry]))
 }
 
+/** Only an unassessed introduction can be skipped; actual errors still need recovery. */
+export function canSkipKnownWord(state: AppState): boolean {
+  const task = currentTask(state)
+  if (state.session?.state !== 'active' || !task || task.kind === 'match' || task.kind === 'reverse-card' || task.assisted || state.session.feedback) return false
+  const progress = state.progress[task.entryId]
+  return !!progress && progress.initialRecallPending && !progress.pendingError && !progress.selfReportedKnownAt
+}
+
 function needsRecall(progress: EntryProgress, sessionId: string, now: string): boolean {
   if (progress.pendingError) {
     return progress.pendingError.sessionId !== sessionId || progress.pendingError.remainingOtherAnswers === 0
@@ -141,11 +149,13 @@ function currentMeaningOptions(entry: Entry, bundle: ContentBundle): string[] {
 }
 
 /** Extra practice is bounded and based on actual skill evidence, never on a time quota. */
-function queueAdaptive(state: AppState, bundle: ContentBundle, seed: number): void {
+function queueAdaptive(state: AppState, bundle: ContentBundle, seed: number, now: string): void {
   const session = state.session!
   const queuedWriting = new Set(session.queue.filter(task => task.kind === 'cloze' || task.kind === 'write-word').map(task => task.entryId))
+  const queuedArticles = new Set(session.queue.filter(task => task.kind === 'choose-article').map(task => task.entryId))
   const eligible = new Set(activeEntries(state, bundle).map(entry => entry.entryId))
-  const candidates = Object.values(state.progress).filter(item => eligible.has(item.entryId)).sort((a, b) => {
+  const candidates = Object.values(state.progress).filter(item => eligible.has(item.entryId)
+    && (!item.selfReportedKnownAt || isDue(item, now) || item.pendingError)).sort((a, b) => {
     const weakness = (item: EntryProgress) => item.skills.writing.wrong - item.skills.writing.unassistedCorrect
       + (item.skills.article ? item.skills.article.wrong - item.skills.article.unassistedCorrect : 0)
     return weakness(b) - weakness(a) || a.entryId.localeCompare(b.entryId)
@@ -161,7 +171,7 @@ function queueAdaptive(state: AppState, bundle: ContentBundle, seed: number): vo
         entryId: progress.entryId, cycleKind: 'scheduled' })
       added++
     }
-    if (added < 4 && entry.nounData && progress.skills.article
+    if (added < 4 && entry.nounData && !queuedArticles.has(entry.entryId) && progress.skills.article
       && (progress.skills.article.wrong > 0 && progress.skills.article.wrong >= progress.skills.article.unassistedCorrect
         || queuedWriting.has(progress.entryId) && progress.skills.article.unassistedCorrect === 0)) {
       session.queue.push({ taskId: `${session.sessionId}:adaptive-article:${progress.entryId}`, kind: 'choose-article',
@@ -178,6 +188,7 @@ function queueAdaptive(state: AppState, bundle: ContentBundle, seed: number): vo
 
 /** Failed checks use ordinary teaching on the next batch; history remains the evidence. */
 function needsFastFallback(state: AppState, entryId: string): boolean {
+  if (state.progress[entryId]?.selfReportedKnownAt) return false
   if (state.progress[entryId]?.lessonSixNeedsPractice) return true
   const failures = state.attempts.filter(attempt => attempt.entryId === entryId && attempt.taskId.includes(':fast-check:')
     && (!attempt.correct || attempt.assisted))
@@ -253,6 +264,17 @@ function activateCurrent(state: AppState, now: string, bundle: ContentBundle): v
   }
 }
 
+function recallTasks(progress: EntryProgress, session: Session, suffix: string, bundle: ContentBundle): SessionTask[] {
+  const tasks: SessionTask[] = [makeRecall(progress, session, suffix)]
+  if (!progress.selfReportedKnownAt) return tasks
+  const entry = entryMap(bundle).get(progress.entryId)!
+  if (!progress.skills.meaning.unassistedCorrect) tasks.push({ taskId: `${session.sessionId}:known-meaning:${entry.entryId}:${suffix}`,
+    kind: 'choose-meaning', entryId: entry.entryId, optionIds: currentMeaningOptions(entry, bundle) })
+  if (entry.nounData && !progress.skills.article?.unassistedCorrect) tasks.push({ taskId: `${session.sessionId}:known-article:${entry.entryId}:${suffix}`,
+    kind: 'choose-article', entryId: entry.entryId, options: ['der', 'die', 'das'] })
+  return tasks
+}
+
 /** At a task boundary, overdue/recovery tasks precede a new, unopened card. */
 function prepareBoundary(state: AppState, now: string, bundle: ContentBundle): void {
   const session = state.session!
@@ -262,7 +284,7 @@ function prepareBoundary(state: AppState, now: string, bundle: ContentBundle): v
   const alreadyPlanned = new Set(remaining.flatMap(item => item.kind === 'match' ? [] : [item.entryId]))
   const recalls = orderedRecall(state, now, bundle)
     .filter(item => !alreadyPlanned.has(item.entryId) && (beforeNewCard || item.pendingError !== null))
-    .map((item, index) => makeRecall(item, session, `boundary-${session.queue.length}-${index}`))
+    .flatMap((item, index) => recallTasks(item, session, `boundary-${session.queue.length}-${index}`, bundle))
   session.queue.splice(session.cursor, 0, ...recalls)
   activateCurrent(state, now, bundle)
 }
@@ -277,7 +299,7 @@ function start(state: AppState, command: Extract<LearningCommand, { type: 'start
     const at = insertion < 0 ? session.queue.length : insertion
     const queued = new Set(session.queue.slice(session.cursor).flatMap(task => task.kind === 'match' ? [] : [task.entryId]))
     const recalls = orderedRecall(state, now, bundle).filter(progress => !queued.has(progress.entryId))
-    session.queue.splice(at, 0, ...recalls.map((progress, index) => makeRecall(progress, session, `resume-${session.queue.length}-${index}`)))
+    session.queue.splice(at, 0, ...recalls.flatMap((progress, index) => recallTasks(progress, session, `resume-${session.queue.length}-${index}`, bundle)))
     return
   }
   const session: Session = {
@@ -291,8 +313,8 @@ function start(state: AppState, command: Extract<LearningCommand, { type: 'start
     activateCurrent(state, now, bundle)
     return
   }
-  session.queue.push(...orderedRecall(state, now, bundle).map((progress, index) => makeRecall(progress, session, `start-${index}`)))
-  queueAdaptive(state, bundle, command.seed)
+  session.queue.push(...orderedRecall(state, now, bundle).flatMap((progress, index) => recallTasks(progress, session, `start-${index}`, bundle)))
+  queueAdaptive(state, bundle, command.seed, now)
   const newEntries = activeEntries(state, bundle).filter(entry => !state.progress[entry.entryId])
     .slice(0, state.settings.maxNewPerSession)
   // Learn the complete small batch before any of its exercises. Cards only
@@ -304,7 +326,8 @@ function start(state: AppState, command: Extract<LearningCommand, { type: 'start
   session.queue.push(...mixReverseCards(newCards, reverseIds, session.sessionId, command.seed))
   for (const entry of newEntries) queueNewEntryPractice(session, entry, command.seed, bundle)
   // This task appears only after their cards, never introduces an unseen word by itself.
-  const matchPool = [...newEntries, ...activeEntries(state, bundle).filter(entry => state.progress[entry.entryId])]
+  const matchPool = [...newEntries, ...activeEntries(state, bundle).filter(entry => state.progress[entry.entryId]
+    && !state.progress[entry.entryId].selfReportedKnownAt)]
   const seenMeanings = new Set<string>()
   const matchIds = matchPool.filter(entry => {
     if (seenMeanings.has(entry.meaningFa)) return false
@@ -529,7 +552,20 @@ export function transition(state: AppState, command: LearningCommand, bundle: Co
       if (session.state !== 'active' && command.type !== 'assist') return state
       const task = session.queue[session.cursor]
       if (!task || task.taskId !== command.taskId) return state
-      if (command.type === 'classify-familiarity') {
+      if (command.type === 'skip-known-word') {
+        if (!canSkipKnownWord(state) || task.kind === 'match' || task.kind === 'reverse-card') return state
+        const progress = next.progress[task.entryId]
+        if (Date.parse(now) < Date.parse(progress.introducedAt)) return state
+        applySchedule(progress, { kind: 'self-known', now, timeZone: next.settings.studyTimeZone })
+        delete progress.lessonSixNeedsPractice
+        if (task.kind === 'flashcard') { task.revealed = true; delete task.screening }
+        session.queue = session.queue.filter((item, index) => index <= session.cursor
+          || (item.kind === 'match' ? !item.entryIds.includes(task.entryId) : item.entryId !== task.entryId))
+        session.cursor++
+        session.draft = ''
+        session.feedback = null
+        prepareBoundary(next, now, bundle)
+      } else if (command.type === 'classify-familiarity') {
         if (session.lessonId !== 'lesson-06' || session.mode !== 'lesson-six-fast' || task.kind !== 'flashcard'
           || !task.screening || task.revealed || typeof command.familiar !== 'boolean' || session.feedback) return state
         const entry = entryMap(bundle).get(task.entryId)!

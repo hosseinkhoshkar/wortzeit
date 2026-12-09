@@ -229,3 +229,8 @@
   .account-open { font-size: 12px; margin-inline-start: auto; }
   .account-card { padding: 16px; }
 }
+
+/* Compact, reachable secondary action on introduction cards. */
+.skip-known-word { flex: 0 0 44px; min-height: 44px; font-size: 12px; padding: 6px 12px; }
+.task-flashcard:has(.skip-known-word) .flashcard { min-height: 0; }
+.fast-screen-actions:has(.skip-known-word) { gap: 6px; }

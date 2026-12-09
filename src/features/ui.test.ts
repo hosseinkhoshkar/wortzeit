@@ -11,6 +11,7 @@ import type { ContentBundle, Entry, EntryProgress, LessonDefinition, SessionTask
 import { lessonOneBundle as bundle } from '../content/lesson-one.ts'
 import { lessonStudyEntries } from '../content/lesson-vocabulary.ts'
 import { courseBundle } from '../content/catalog.ts'
+import { createProgress } from '../learning/schedule.ts'
 import { createInitialState } from '../learning/engine.ts'
 
 // Native Node does not load TSX/CSS. Compile the real view in memory and render it
@@ -23,6 +24,7 @@ const javascript = ts.transpileModule(`${source}\nexport { TaskPanel, SkillDetai
   .replace(/from (['"])(react(?:\/jsx-runtime)?)\1/gu,
     (_match, _quote: string, specifier: string) => `from '${pathToFileURL(require.resolve(specifier)).href}'`)
   .replace("from '../content/grammar-catalog.ts'", `from '${new URL('../content/grammar-catalog.ts', import.meta.url).href}'`)
+  .replace("from '../learning/engine.ts'", `from '${new URL('../learning/engine.ts', import.meta.url).href}'`)
   .replace("from '../learning/grammar.ts'", `from '${new URL('../learning/grammar.ts', import.meta.url).href}'`)
   .replace("from '../learning/streak.ts'", `from '${new URL('../learning/streak.ts', import.meta.url).href}'`)
   .replace("from '../learning/examples.ts'", `from '${new URL('../learning/examples.ts', import.meta.url).href}'`)
@@ -523,4 +525,15 @@ test('lesson-six familiarity screen reveals neither meaning, example nor noun ar
   const checkHtml = renderToStaticMarkup(createElement(view.TaskPanel, { task: check, props }))
   assert.ok(!checkHtml.includes(`>${entry.nounData!.article}</`))
   assert.ok(!checkHtml.includes(`— ${entry.nounData!.article} ${entry.lemma}`))
+})
+
+
+test('direct-to-review action is available on an introduction before reveal, and absent on assessed review prompts', () => {
+  const task: SessionTask = { taskId: 'known-card', kind: 'flashcard', entryId: noun.entryId, revealed: false }
+  const props = propsFor(task)
+  props.state.progress[noun.entryId] = createProgress(noun, now)
+  assert.match(renderTask(task, props), /بلدم؛ انتقال به مرور/u)
+  props.state.progress[noun.entryId].initialRecallPending = false
+  assert.doesNotMatch(renderTask(task, props), /بلدم؛ انتقال به مرور/u)
+  assert.doesNotMatch(renderTask(writing(noun)), /بلدم؛ انتقال به مرور/u)
 })
