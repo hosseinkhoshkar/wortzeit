@@ -2,9 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { courseBundle as bundle } from '../content/catalog.ts'
 import { createInitialState, currentTask, transition, canSkipKnownWord } from './engine.ts'
-import { validateState, loadState, saveState } from '../storage/index.ts'
+import { validateState, loadState, saveState, migrateState } from '../storage/index.ts'
 import { IDBFactory } from 'fake-indexeddb'
-import { portableState, readCloudHead } from '../cloud/model.ts'
 import { calendarDaysAfter } from './reverse.ts'
 import type { AppState, LearningCommand } from '../contracts/index.ts'
 const now='2026-12-09T12:00:00.000Z'
@@ -90,7 +89,7 @@ test('failed actual review records a real error and recovery; skip cannot bypass
   assert.deepEqual(state.progress[id].scheduledReviewDates,[])
   assert.equal(state.progress[id].selfReportedKnownAt,now)
 })
-test('skip persists through IndexedDB reopening and the same cloud snapshot validators, including the next card', async t => {
+test('skip persists through IndexedDB reopening and state validation, including the next card', async t => {
   const previous=globalThis.indexedDB;globalThis.indexedDB=new IDBFactory();t.after(()=>{globalThis.indexedDB=previous})
   const initial=createInitialState(bundle,'Europe/Berlin')
   const before=step(initial,{type:'start-session',sessionId:'persist',seed:1})
@@ -102,7 +101,7 @@ test('skip persists through IndexedDB reopening and the same cloud snapshot vali
   assert.equal(loaded.progress[id].nextDueAt,state.progress[id].nextDueAt)
   assert.equal(currentTask(loaded)!.taskId,currentTask(state)!.taskId)
   assert.deepEqual(loaded.attempts,[])
-  assert.deepEqual(readCloudHead({version:1,state,updated_at:now},bundle).state,portableState(state))
+  assert.deepEqual(migrateState(state,bundle),state)
   const bad=structuredClone(state);bad.progress[id].selfReportedKnownAt='not-a-date'
   assert.throws(()=>validateState(bad,bundle))
 })
